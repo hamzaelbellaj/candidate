@@ -35,15 +35,25 @@ router.post('/:id/participants', async (req, res, next) => {
       return res.status(409).json({ error: 'Cette session est complète.' });
     }
 
-    const participant = await prisma.participant.create({
-      data: {
-        sessionId,
-        firstName,
-        lastName,
-        birthDate: new Date(birthDate),
-        originSchoolId: originSchoolId ?? null,
-      },
-    });
+    // BUGFIX : on englobe la création du participant et l'incrément de allocatedPlaces
+    // dans une transaction atomique pour éviter les race conditions et garantir la cohérence.
+    // Avant ce fix, allocatedPlaces n'était jamais mis à jour → la vérification de capacité
+    // (allocatedPlaces >= maxCapacity) était toujours fausse.
+    const [participant] = await prisma.$transaction([
+      prisma.participant.create({
+        data: {
+          sessionId,
+          firstName,
+          lastName,
+          birthDate: new Date(birthDate),
+          originSchoolId: originSchoolId ?? null,
+        },
+      }),
+      prisma.session.update({
+        where: { id: sessionId },
+        data: { allocatedPlaces: { increment: 1 } },
+      }),
+    ]);
 
     res.status(201).json({ data: participant });
   } catch (error) {
