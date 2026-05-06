@@ -6,6 +6,7 @@ const router = Router();
 
 // GET /api/sessions
 // Paramètre optionnel : ?status=OPEN|CLOSED|CANCELLED
+// BUGFIX : remplace les requêtes N+1 (school + count par session) par un seul findMany avec include + _count
 router.get('/', async (req, res, next) => {
   try {
     const { status } = req.query;
@@ -13,19 +14,16 @@ router.get('/', async (req, res, next) => {
     const sessions = await prisma.session.findMany({
       where: status ? { status: status as SessionStatus } : undefined,
       orderBy: { startDate: 'asc' },
+      include: {
+        hostSchool: true,
+        _count: { select: { participants: true } },
+      },
     });
 
-    const result = await Promise.all(
-      sessions.map(async (session) => {
-        const school = await prisma.school.findUnique({
-          where: { id: session.hostSchoolId },
-        });
-        const participantCount = await prisma.participant.count({
-          where: { sessionId: session.id },
-        });
-        return { ...session, school, participantCount };
-      })
-    );
+    const result = sessions.map(({ _count, ...session }) => ({
+      ...session,
+      participantCount: _count.participants,
+    }));
 
     res.json({ data: result, total: result.length });
   } catch (error) {
