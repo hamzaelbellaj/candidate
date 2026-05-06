@@ -32,6 +32,7 @@ router.get('/', async (req, res, next) => {
 });
 
 // GET /api/sessions/:id
+// BUGFIX : retourne 404 si la session n'existe pas (avant : répondait { data: null } avec status 200)
 router.get('/:id', async (req, res, next) => {
   try {
     const session = await prisma.session.findUnique({
@@ -43,6 +44,10 @@ router.get('/:id', async (req, res, next) => {
         },
       },
     });
+
+    if (!session) {
+      return res.status(404).json({ error: 'Session introuvable.' });
+    }
 
     res.json({ data: session });
   } catch (error) {
